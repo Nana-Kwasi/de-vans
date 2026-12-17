@@ -1,0 +1,14 @@
+{
+  "name": "Qooka Rider",
+  "short_name": "Qooka Rider",
+  "description": "Delivery requests and jobs for Qooka Qooks riders",
+  "start_url": "/rider",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#FFFFFF",
+  "theme_color": "#F26A21",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}

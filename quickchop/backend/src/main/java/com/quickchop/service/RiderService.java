@@ -1,5 +1,6 @@
 package com.quickchop.service;
 
+import com.quickchop.entity.PushDevice;
 import com.quickchop.config.AdminPrincipal;
 import com.quickchop.config.AuthContext;
 import com.quickchop.config.RiderJwtService;
@@ -45,12 +46,14 @@ public class RiderService {
     private final RiderRepository repo;
     private final DeliveryRepository deliveryRepo;
     private final DeliveryService deliveryService;
+    private final NotificationService notifications;
     private final PasswordEncoder encoder;
     private final RiderJwtService jwtService;
     private String dummyHash;
 
     public RiderService(RiderRepository repo, DeliveryRepository deliveryRepo, DeliveryService deliveryService,
-                        PasswordEncoder encoder, RiderJwtService jwtService) {
+                        PasswordEncoder encoder, RiderJwtService jwtService, NotificationService notifications) {
+        this.notifications = notifications;
         this.repo = repo;
         this.deliveryRepo = deliveryRepo;
         this.deliveryService = deliveryService;
@@ -141,9 +144,14 @@ public class RiderService {
             if (held.stream().anyMatch(d -> d.getStatus() != DeliveryStatus.ASSIGNED)) {
                 throw new BadRequestException("This rider is carrying an order. Reassign or complete it first.");
             }
-            for (Delivery d : held) deliveryService.returnToPool(d);
+            // Offline and without devices first, so the "new request" push for the jobs
+            // going back to the pool is not sent to the rider being removed.
             r.setOnline(false);
+            r.setActive(false);
             r.setTokenVersion(r.getTokenVersion() + 1);
+            repo.save(r);
+            notifications.unregisterAll(PushDevice.OwnerType.RIDER, id);
+            for (Delivery d : held) deliveryService.returnToPool(d);
         }
         r.setActive(active);
         log.info("Admin {} {} rider {}", AuthContext.currentAdmin().email(), active ? "activated" : "deactivated", id);
@@ -239,6 +247,8 @@ public class RiderService {
         r.setOnline(false);
         r.setTokenVersion(r.getTokenVersion() + 1);
         repo.save(r);
+        // "Sign out on all devices" — none of them should keep buzzing with requests.
+        notifications.unregisterAll(PushDevice.OwnerType.RIDER, r.getId());
     }
 
     @Transactional

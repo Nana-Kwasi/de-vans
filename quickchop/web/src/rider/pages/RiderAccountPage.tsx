@@ -1,8 +1,9 @@
+import { disablePush } from "@/lib/webPush";
 import { useState } from "react";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { VEHICLE_LABEL } from "@/theme/delivery";
-import { RiderApi, errorMessage } from "../api";
+import { RiderApi, errorMessage, riderHttp } from "../api";
 import { useRiderAuth } from "../store";
 
 export function RiderAccountPage() {
@@ -40,6 +41,8 @@ export function RiderAccountPage() {
   };
 
   const signOut = async () => {
+    // Unsubscribe this browser too; the logout call below removes the rider's other devices.
+    await disablePush("rider", riderHttp);
     try {
       await RiderApi.logout(); // revokes the session on every device
     } catch {

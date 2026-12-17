@@ -25,11 +25,19 @@
       "package": "com.quickchop.app",
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon.png",
-        "backgroundColor": "#FF7A18"
-      }
+        "backgroundColor": "#01938D"
+      },
+      "googleServicesFile": "./google-services.json"
     },
     "plugins": [
-      "expo-notifications"
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#FF7A18",
+          "defaultChannel": "orders"
+        }
+      ]
     ],
     "extra": {
       "apiBaseUrl": "https://quickchop-backend-g4kiqgy27q-nw.a.run.app",

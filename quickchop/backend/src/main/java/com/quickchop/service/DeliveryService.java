@@ -1,5 +1,7 @@
 package com.quickchop.service;
 
+import com.quickchop.service.push.PushMessage;
+
 import com.quickchop.config.AuthContext;
 import com.quickchop.dto.Dtos.*;
 import com.quickchop.entity.*;
@@ -57,13 +59,14 @@ public class DeliveryService {
     private final CustomerService customerService;
     private final OrderService orderService;
     private final SettingsService settingsService;
+    private final NotificationService notificationService;
     private final int maxActivePerRider;
     private final boolean requirePin;
 
     public DeliveryService(DeliveryRepository deliveryRepo, DeliveryLocationRepository locationRepo,
                            OrderRepository orderRepo, RiderRepository riderRepo, PaymentRepository paymentRepo,
                            CustomerService customerService, OrderService orderService,
-                           SettingsService settingsService,
+                           SettingsService settingsService, NotificationService notificationService,
                            @Value("${quickchop.riders.max-active-deliveries:1}") int maxActivePerRider,
                            @Value("${quickchop.riders.require-delivery-pin:true}") boolean requirePin) {
         this.deliveryRepo = deliveryRepo;
@@ -74,6 +77,7 @@ public class DeliveryService {
         this.customerService = customerService;
         this.orderService = orderService;
         this.settingsService = settingsService;
+        this.notificationService = notificationService;
         this.maxActivePerRider = Math.max(1, maxActivePerRider);
         this.requirePin = requirePin;
     }
@@ -113,6 +117,7 @@ public class DeliveryService {
         Delivery saved = deliveryRepo.save(d);
 
         orderService.applyStatus(order, OrderStatus.AWAITING_RIDER, false, null);
+        announceToPool(saved, order);
         log.info("Order {} dispatched to riders by {}", order.getOrderNumber(), AuthContext.currentAdmin().email());
         return toJob(saved, order, Audience.ADMIN);
     }
@@ -126,12 +131,19 @@ public class DeliveryService {
         }
         Rider rider = riderRepo.findById(riderId).orElseThrow(() -> new NotFoundException("Rider not found"));
         if (!rider.isActive()) throw new BadRequestException("That rider is deactivated.");
+        UUID previous = d.getRiderId();
         d.setRiderId(riderId);
         d.setStatus(DeliveryStatus.ASSIGNED);
         d.setAcceptedAt(OffsetDateTime.now());
         deliveryRepo.save(d);
         Order order = order(d);
         orderService.applyStatus(order, OrderStatus.RIDER_ASSIGNED, true, riderLine(rider));
+        if (previous != null && !previous.equals(riderId)) jobTakenAway(previous, d, order, "The restaurant gave this delivery to another rider.");
+        notificationService.toRider(riderId, PushMessage.of(
+                        "Delivery assigned to you",
+                        "Order " + order.getOrderNumber() + " to " + shortAddress(order) + ". Head to the kitchen to collect it.")
+                .url("/rider/jobs/" + d.getId()).tag("job-" + d.getId())
+                .data("type", "job_assigned").data("deliveryId", d.getId()).build());
         log.info("Admin {} assigned {} to rider {}", AuthContext.currentAdmin().email(), order.getOrderNumber(), riderId);
         return toJob(d, order, Audience.ADMIN);
     }
@@ -143,7 +155,9 @@ public class DeliveryService {
         if (d.getStatus() != DeliveryStatus.ASSIGNED) {
             throw new BadRequestException("Only accepted jobs that have not been picked up can be unassigned.");
         }
+        UUID previous = d.getRiderId();
         returnToPool(d);
+        if (previous != null) jobTakenAway(previous, d, order(d), "The restaurant took this delivery back. It's no longer yours.");
         return toJob(d, order(d), Audience.ADMIN);
     }
 
@@ -154,11 +168,13 @@ public class DeliveryService {
         if (d.getStatus() != DeliveryStatus.OPEN && d.getStatus() != DeliveryStatus.ASSIGNED) {
             throw new BadRequestException("The rider already has the food — complete or cancel the order instead.");
         }
+        UUID holder = d.getRiderId();
         d.setStatus(DeliveryStatus.CANCELLED);
         d.setCancelledAt(OffsetDateTime.now());
         deliveryRepo.save(d);
         Order order = order(d);
         orderService.applyStatus(order, OrderStatus.PREPARING, false, null);
+        if (holder != null) jobTakenAway(holder, d, order, "The kitchen recalled this order. Don't collect it.");
         return toJob(d, order, Audience.ADMIN);
     }
 
@@ -171,6 +187,13 @@ public class DeliveryService {
         }
         d.setCompletedByAdmin(true);
         finish(d);
+        if (d.getRiderId() != null) {
+            notificationService.toRider(d.getRiderId(), PushMessage.of(
+                            "Delivery completed",
+                            "The restaurant marked order " + order(d).getOrderNumber() + " as delivered.")
+                    .url("/rider/history").tag("job-" + d.getId()).normalPriority()
+                    .data("type", "job_completed").build());
+        }
         log.info("Admin {} force-completed delivery {}", AuthContext.currentAdmin().email(), deliveryId);
         return toJob(d, order(d), Audience.ADMIN);
     }
@@ -248,6 +271,8 @@ public class DeliveryService {
         Delivery d = find(deliveryId);
         Order order = order(d);
         orderService.applyStatus(order, OrderStatus.RIDER_ASSIGNED, true, riderLine(rider));
+        toAdmins(order, "Rider accepted " + order.getOrderNumber(),
+                rider.getFullName() + " is heading to the kitchen to collect it.", false);
         log.info("Rider {} accepted {}", me, order.getOrderNumber());
         return toJob(d, order, Audience.RIDER);
     }
@@ -259,7 +284,11 @@ public class DeliveryService {
         if (d.getStatus() != DeliveryStatus.ASSIGNED) {
             throw new BadRequestException("You can only release a delivery before picking it up.");
         }
+        Rider rider = riderRepo.findById(AuthContext.currentRider().id()).orElse(null);
         returnToPool(d);
+        Order released = order(d);
+        toAdmins(released, "Rider released " + released.getOrderNumber(),
+                (rider == null ? "A rider" : rider.getFullName()) + " gave this delivery back. It's open to other riders again.", true);
         log.info("Rider {} released delivery {}", AuthContext.currentRider().id(), deliveryId);
         return toJob(d, order(d), Audience.POOL);
     }
@@ -312,6 +341,11 @@ public class DeliveryService {
                 d.setPinAttempts(d.getPinAttempts() + 1);
                 deliveryRepo.save(d);
                 int left = MAX_PIN_ATTEMPTS - d.getPinAttempts();
+                if (left == 0) {
+                    Order locked = order(d);
+                    toAdmins(locked, "Delivery code locked — " + locked.getOrderNumber(),
+                            "The rider entered the wrong code " + MAX_PIN_ATTEMPTS + " times. Call the customer, then mark it delivered from Deliveries.", true);
+                }
                 throw new BadRequestException(left > 0
                         ? "Wrong delivery code. " + left + " attempt" + (left == 1 ? "" : "s") + " left."
                         : "Wrong delivery code. Call the restaurant to confirm this delivery.");
@@ -421,7 +455,9 @@ public class DeliveryService {
         d.setRiderId(null);
         d.setAcceptedAt(null);
         deliveryRepo.save(d);
-        orderService.applyStatus(order(d), OrderStatus.AWAITING_RIDER, false, null);
+        Order order = order(d);
+        orderService.applyStatus(order, OrderStatus.AWAITING_RIDER, false, null);
+        announceToPool(d, order);
     }
 
     private void finish(Delivery d) {
@@ -431,7 +467,44 @@ public class DeliveryService {
         if (d.getArrivedAt() == null) d.setArrivedAt(now);
         d.setDeliveredAt(now);
         deliveryRepo.save(d);
-        orderService.applyStatus(order(d), OrderStatus.DELIVERED, true, null);
+        Order order = order(d);
+        orderService.applyStatus(order, OrderStatus.DELIVERED, true, null);
+        if (!d.isCompletedByAdmin()) {
+            Rider rider = d.getRiderId() == null ? null : riderRepo.findById(d.getRiderId()).orElse(null);
+            toAdmins(order, "Delivered " + order.getOrderNumber(),
+                    (rider == null ? "The rider" : rider.getFullName()) + " handed the order to the customer.", false);
+        }
+    }
+
+    // ================================================================= notifications
+
+    /** Every online rider hears about a job that is open for the taking. */
+    private void announceToPool(Delivery d, Order order) {
+        List<UUID> riders = riderRepo.findByActiveTrueAndOnlineTrue().stream().map(Rider::getId).toList();
+        String fee = d.getRiderFee() == null ? "" : " · GHS " + d.getRiderFee();
+        notificationService.toRiders(riders, PushMessage.of(
+                        "New delivery request",
+                        "Order " + order.getOrderNumber() + " to " + shortAddress(order) + fee + ". First to accept gets it.")
+                .url("/rider/requests").tag("pool-" + d.getId())
+                .data("type", "job_open").data("deliveryId", d.getId()).build());
+    }
+
+    private void jobTakenAway(UUID riderId, Delivery d, Order order, String why) {
+        notificationService.toRider(riderId, PushMessage.of("Order " + order.getOrderNumber() + " removed", why)
+                .url("/rider").tag("job-" + d.getId()).data("type", "job_removed").build());
+    }
+
+    private void toAdmins(Order order, String title, String body, boolean urgent) {
+        PushMessage.Builder b = PushMessage.of(title, body)
+                .url("/deliveries").tag("delivery-" + order.getId())
+                .data("type", "delivery").data("orderId", order.getId());
+        if (!urgent) b.normalPriority();
+        notificationService.toAdmins(b.build());
+    }
+
+    private static String shortAddress(Order order) {
+        String a = order.getDeliveryAddress() == null ? "the customer" : order.getDeliveryAddress().trim();
+        return a.length() > 60 ? a.substring(0, 57) + "…" : a;
     }
 
     private Delivery find(UUID id) {

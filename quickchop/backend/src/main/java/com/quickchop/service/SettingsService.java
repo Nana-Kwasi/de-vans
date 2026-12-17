@@ -66,6 +66,8 @@ public class SettingsService {
         if (req.maxDeliveryKm() != null) s.setMaxDeliveryKm(req.maxDeliveryKm());
         if (req.storeLat() != null) s.setStoreLat(req.storeLat());
         if (req.storeLng() != null) s.setStoreLng(req.storeLng());
+        if (req.pickupReadyMinutes() != null) s.setPickupReadyMinutes(req.pickupReadyMinutes());
+        if (req.extraSaladPrice() != null) s.setExtraSaladPrice(req.extraSaladPrice());
         return toDto(repo.save(s));
     }
 
@@ -79,6 +81,7 @@ public class SettingsService {
                 s.getDeliveryBaseFee(), s.getDeliveryPerKm(), s.getDeliveryMaxFee(),
                 s.getDeliveryIncludedKm(),
                 s.getFreeDeliveryThreshold(), s.getMinOrderAmount(), s.getMaxDeliveryKm(),
-                s.getStoreLat(), s.getStoreLng(), roadFactor);
+                s.getStoreLat(), s.getStoreLng(), roadFactor,
+                s.getExtraSaladPrice(), s.getPickupReadyMinutes());
     }
 }

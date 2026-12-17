@@ -7,6 +7,7 @@ import com.quickchop.exception.ApiExceptions.BadRequestException;
 import com.quickchop.exception.ApiExceptions.NotFoundException;
 import com.quickchop.exception.ApiExceptions.PoliciesNotAcceptedException;
 import com.quickchop.repository.*;
+import com.quickchop.service.push.PushMessage;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -108,6 +109,8 @@ public class OrderService {
         return 2 * R * Math.asin(Math.sqrt(a));
     }
 
+    public static final String EXTRA_SALAD = "Extra salad";
+
     @Transactional
     public OrderDto placeOrder(PlaceOrderRequest req) {
         Customer customer = customerService.currentEntity();
@@ -143,6 +146,22 @@ public class OrderService {
         }
         SettingsDto settings = settingsService.get();
         boolean pickup = Boolean.TRUE.equals(req.pickup());
+
+        // Extra salad: priced here from settings, never trusted from the client.
+        int saladQty = req.extraSaladQty() == null ? 0 : req.extraSaladQty();
+        if (saladQty > 0) {
+            BigDecimal saladPrice = settings.extraSaladPrice();
+            if (saladPrice == null || saladPrice.signum() <= 0) {
+                throw new BadRequestException("Extra salad is not available right now.");
+            }
+            OrderItem salad = new OrderItem();
+            salad.setOrder(order);
+            salad.setItemName(EXTRA_SALAD);
+            salad.setQuantity(saladQty);
+            salad.setUnitPrice(saladPrice);
+            items.add(salad);
+            subtotal = subtotal.add(saladPrice.multiply(BigDecimal.valueOf(saladQty)));
+        }
 
         // Minimum order (0 = no minimum).
         if (settings.minOrderAmount().signum() > 0 && subtotal.compareTo(settings.minOrderAmount()) < 0) {
@@ -264,6 +283,13 @@ public class OrderService {
             d.setStatus(DeliveryStatus.CANCELLED);
             d.setCancelledAt(OffsetDateTime.now());
             deliveryRepo.save(d);
+            if (d.getRiderId() != null) {
+                // The rider may be on the road with this order: tell them to stop.
+                notificationService.toRider(d.getRiderId(), PushMessage.of(
+                                "Order " + order.getOrderNumber() + " cancelled",
+                                "The restaurant cancelled this order. Don't deliver it — call the restaurant if you already have the food.")
+                        .url("/rider").tag("job-" + d.getId()).data("type", "job_cancelled").build());
+            }
         }
         return toDto(applyStatus(order, newStatus, true, null));
     }
@@ -281,11 +307,12 @@ public class OrderService {
         recordHistory(saved, newStatus);
 
         Customer customer = customerService.getById(saved.getCustomerId());
-        notificationService.sendOrderUpdate(saved, customer.getFcmToken());
+        // The extra note (rider's name and phone, the delivery code) belongs in the push
+        // too: the code in particular is what the customer needs at the door.
+        notificationService.sendOrderUpdate(saved, extraNote);
 
         // Email alongside push: push only reaches a device that installed the app and
-        // granted permission, and FCM is disabled on Cloud Run for now, so email is
-        // currently the only status update a customer actually receives.
+        // granted permission.
         if (email) {
             String message = statusMessage(saved);
             emailService.send(
@@ -301,7 +328,7 @@ public class OrderService {
      *  arrived"), by push and email. */
     public void notifyCustomer(Order order, String message) {
         Customer customer = customerService.getById(order.getCustomerId());
-        notificationService.sendMessage(order, customer.getFcmToken(), message);
+        notificationService.sendOrderMessage(order, message);
         emailService.send(
                 customer.getEmail(),
                 EmailTemplates.orderSubject(businessName, order, message),
@@ -323,8 +350,19 @@ public class OrderService {
         Order saved = orderRepo.save(order);
 
         Customer customer = customerService.getById(saved.getCustomerId());
-        notificationService.sendOrderUpdate(saved, customer.getFcmToken());
+        notificationService.sendOrderMessage(saved, saved.isPickup()
+                ? "Payment received — we've got your order and will tell you when it's ready for pickup."
+                : "Payment received — we've got your order and the kitchen is on it.");
         OrderDto dto = toDto(saved);
+        // The kitchen's cue to start cooking: the order only counts once it is paid.
+        int lines = saved.getItems().stream().mapToInt(OrderItem::getQuantity).sum();
+        notificationService.toAdmins(PushMessage.of(
+                        "New order " + saved.getOrderNumber(),
+                        "GHS " + saved.getTotal() + " · " + (saved.isPickup() ? "Pickup" : "Delivery")
+                                + " · " + lines + " item" + (lines == 1 ? "" : "s")
+                                + (customer.getFullName() == null ? "" : " · " + customer.getFullName()))
+                .url("/orders/" + saved.getId()).tag("order-" + saved.getId())
+                .data("type", "new_order").data("orderId", saved.getId()).build());
         emailService.send(
                 customer.getEmail(),
                 EmailTemplates.placedSubject(businessName, dto),
@@ -375,8 +413,9 @@ public class OrderService {
 
     public OrderDto toDto(Order o) {
         List<OrderItemDto> items = o.getItems().stream().map(i -> {
-            String name = menuRepo.findById(i.getMenuItemId())
-                    .map(MenuItem::getName).orElse("(removed item)");
+            String name = i.getMenuItemId() == null
+                    ? (i.getItemName() != null ? i.getItemName() : "(extra)")
+                    : menuRepo.findById(i.getMenuItemId()).map(MenuItem::getName).orElse("(removed item)");
             return new OrderItemDto(i.getId(), i.getMenuItemId(), name,
                     i.getQuantity(), i.getUnitPrice(), i.getAddOns());
         }).toList();

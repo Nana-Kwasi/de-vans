@@ -18,9 +18,10 @@ import { DrinkType } from "@/api/types";
 import { useCart } from "@/store/cart";
 import { useConfig } from "@/store/config";
 import { useDeviceLocation } from "@/hooks/useDeviceLocation";
+import { syncDefaultAddress } from "@/lib/addressSync";
+import { useAuth } from "@/store/auth";
 import { usePrefs } from "@/store/prefs";
 import { useNotificationFeed } from "@/hooks/useNotificationFeed";
-import { usePushToken } from "@/hooks/usePushToken";
 
 type Props = CompositeScreenProps<
   BottomTabScreenProps<TabParamList, "Home">,
@@ -28,9 +29,11 @@ type Props = CompositeScreenProps<
 >;
 
 export function HomeScreen({ navigation }: Props) {
-  usePushToken();
   const location = useDeviceLocation();
   const setDetected = usePrefs((st) => st.setDetected);
+  const saveDetectedAddress = usePrefs((st) => st.saveDetectedAddress);
+  // The header shows the address the customer picked/saved; the GPS label until they have one.
+  const selectedAddress = usePrefs((st) => st.addresses.find((a) => a.id === st.selectedId) ?? null);
   // Unread order updates, shown as a count on the bell so there is a reason to open it.
   const { unreadCount } = useNotificationFeed();
 
@@ -39,8 +42,14 @@ export function HomeScreen({ navigation }: Props) {
   useEffect(() => {
     if (!location.loading && !location.denied && location.coords) {
       setDetected(location.label, location.coords);
+      // Also keep it as an editable saved address ("Current location").
+      if (location.fullAddress) {
+        saveDetectedAddress(location.fullAddress, location.coords);
+        // A profile with no default address yet gets the detected one (editable later).
+        if (!useAuth.getState().customer?.defaultAddress) syncDefaultAddress(location.fullAddress);
+      }
     }
-  }, [location.loading, location.denied, location.label, location.coords, setDetected]);
+  }, [location.loading, location.denied, location.label, location.fullAddress, location.coords, setDetected, saveDetectedAddress]);
   const { data: menu, isLoading, error, refetch, isRefetching } = useQuery({ queryKey: ["menu"], queryFn: MenuApi.list });
   const count = useCart((s) => s.count());
   const config = useConfig((s) => s.config);
@@ -86,18 +95,20 @@ export function HomeScreen({ navigation }: Props) {
       >
         {/* Location + cart */}
         <View style={styles.topRow}>
-          <View style={{ flex: 1 }}>
+          <Pressable style={{ flex: 1 }} onPress={() => navigation.navigate("DeliveryAddresses")} accessibilityLabel="Change delivery address">
             <Text style={styles.deliverTo}>Deliver to</Text>
             <View style={styles.locationRow}>
               <Ionicons name="location" size={16} color={colors.brand} />
-              {location.loading ? (
+              {selectedAddress ? (
+                <Text style={styles.location} numberOfLines={1}>{selectedAddress.address}</Text>
+              ) : location.loading ? (
                 <ActivityIndicator size="small" color={colors.brand} style={{ marginHorizontal: 4 }} />
               ) : (
                 <Text style={styles.location} numberOfLines={1}>{location.label}</Text>
               )}
               <Ionicons name="chevron-down" size={16} color={colors.textPrimary} />
             </View>
-          </View>
+          </Pressable>
           <Pressable style={styles.cartBtn} onPress={() => navigation.navigate("Notifications")}>
             <Ionicons name="notifications-outline" size={22} color={colors.textPrimary} />
             {unreadCount > 0 && (

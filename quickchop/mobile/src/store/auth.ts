@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { Session } from "@supabase/supabase-js";
 import { supabase } from "@/lib/supabase";
 import { Customer } from "@/api/types";
+import { unregisterPush } from "@/lib/push";
 
 interface AuthState {
   session: Session | null;
@@ -20,6 +21,9 @@ export const useAuth = create<AuthState>((set) => ({
   setSession: (session) => set({ session }),
   setCustomer: (customer) => set({ customer }),
   signOut: async () => {
+    // Before the session goes: removing the token is an authenticated call. Otherwise
+    // this phone would keep getting the signed-out customer's order updates.
+    await unregisterPush();
     await supabase.auth.signOut();
     set({ session: null, customer: null });
   },

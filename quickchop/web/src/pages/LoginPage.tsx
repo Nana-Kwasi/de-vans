@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { AuthApi } from "@/api/endpoints";
-import { useAuth } from "@/store/auth";
+import { rememberLoginPassword, useAuth } from "@/store/auth";
 import { BUSINESS_NAME } from "@/theme/format";
 import { AuthLayout } from "@/components/AuthLayout";
 
@@ -19,10 +19,11 @@ export function LoginPage() {
     setLoading(true);
     try {
       const res = await AuthApi.login(email.trim(), password);
+      // On a default password the dashboard opens behind a change-password dialog
+      // (ForcePasswordChange), which reuses this password so it isn't typed twice.
+      rememberLoginPassword(res.mustChangePassword ? password : null);
       setAuth(res.token, res.email, res.fullName, res.mustChangePassword);
-      // A freshly invited admin is still on their temporary password; send them
-      // straight to the change-password screen rather than into the dashboard.
-      navigate(res.mustChangePassword ? "/settings?first=1" : "/");
+      navigate("/");
     } catch (err: any) {
       // Distinguish a rejected login from an unreachable API. axios reports both as an
       // error, but with no `response` when the request never landed — reporting that as

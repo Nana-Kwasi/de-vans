@@ -35,8 +35,20 @@ public class CustomerController {
     }
 
     @PutMapping("/me/fcm-token")
-    @Operation(summary = "Register/update this device's FCM push token")
+    @Operation(summary = "Register this device's push token (older app builds)")
     public void updateFcmToken(@Valid @RequestBody FcmTokenRequest req) {
         customerService.updateFcmToken(req.fcmToken());
+    }
+
+    @PutMapping("/me/push-token")
+    @Operation(summary = "Register this phone for push notifications (FCM on Android, Expo on iPhone)")
+    public void registerPushToken(@Valid @RequestBody PushTokenRequest req) {
+        customerService.registerPushToken(req.token(), req.platform());
+    }
+
+    @DeleteMapping("/me/push-token")
+    @Operation(summary = "Stop push notifications to this phone (sign-out)")
+    public void removePushToken(@Valid @RequestBody PushTokenRequest req) {
+        customerService.removePushToken(req.token());
     }
 }

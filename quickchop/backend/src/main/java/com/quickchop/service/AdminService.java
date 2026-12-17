@@ -8,6 +8,7 @@ import com.quickchop.entity.AdminPasswordResetToken;
 import com.quickchop.entity.AdminUser;
 import com.quickchop.exception.ApiExceptions.BadRequestException;
 import com.quickchop.exception.ApiExceptions.LockedException;
+import com.quickchop.exception.ApiExceptions.NotFoundException;
 import com.quickchop.exception.ApiExceptions.UnauthorizedException;
 import com.quickchop.repository.AdminPasswordResetTokenRepository;
 import com.quickchop.repository.AdminUserRepository;
@@ -26,6 +27,7 @@ import java.util.Base64;
 import java.util.HexFormat;
 import java.util.List;
 import java.util.Optional;
+import java.util.UUID;
 
 @Service
 public class AdminService {
@@ -130,12 +132,7 @@ public class AdminService {
             throw new BadRequestException("An admin with that email already exists.");
         }
         AdminPrincipal actor = AuthContext.currentAdmin();
-
-        // Ambiguous characters left out: this gets read off a screen and retyped.
-        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < 12; i++) sb.append(alphabet.charAt(RANDOM.nextInt(alphabet.length())));
-        String temporary = sb.toString();
+        String temporary = defaultPassword(req.password());
 
         AdminUser admin = new AdminUser();
         admin.setEmail(email);
@@ -156,10 +153,80 @@ public class AdminService {
                 temporary, emailService.isEnabled());
     }
 
+    /** The admin's chosen default password, or a generated one when left blank. */
+    private static String defaultPassword(String chosen) {
+        if (chosen != null && !chosen.isBlank()) return chosen;
+        // Ambiguous characters left out: this gets read off a screen and retyped.
+        String alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < 12; i++) sb.append(alphabet.charAt(RANDOM.nextInt(alphabet.length())));
+        return sb.toString();
+    }
+
+    private AdminUser find(UUID id) {
+        return repo.findById(id).orElseThrow(() -> new NotFoundException("Admin not found."));
+    }
+
+    @Transactional
+    public AdminUserDto updateAdmin(UUID id, AdminUpdateRequest req) {
+        AdminUser admin = find(id);
+        if (req.fullName() != null) {
+            String name = req.fullName().trim();
+            if (name.isEmpty()) throw new BadRequestException("Name cannot be empty.");
+            admin.setFullName(name);
+        }
+        if (req.email() != null) {
+            String email = req.email().trim().toLowerCase();
+            if (email.isEmpty()) throw new BadRequestException("Email cannot be empty.");
+            if (!email.equalsIgnoreCase(admin.getEmail()) && repo.existsByEmail(email)) {
+                throw new BadRequestException("Another admin already uses that email.");
+            }
+            admin.setEmail(email);
+        }
+        return toDto(repo.save(admin));
+    }
+
+    /**
+     * Admin A resets admin B to a default password. B is unlocked and must choose their
+     * own password at next sign-in. Your own password goes through change-password instead.
+     */
+    @Transactional
+    public AdminSetPasswordResponse setDefaultPassword(UUID id, AdminSetPasswordRequest req) {
+        AdminPrincipal actor = AuthContext.currentAdmin();
+        if (actor.id().equals(id)) {
+            throw new BadRequestException("Use Security → Change password for your own account.");
+        }
+        AdminUser admin = find(id);
+        String temporary = defaultPassword(req == null ? null : req.password());
+        admin.setPasswordHash(encoder.encode(temporary));
+        admin.setMustChangePassword(true);
+        admin.setFailedLoginCount(0);
+        admin.setLockedUntil(null);
+        repo.save(admin);
+        resetTokenRepo.deleteUnusedForAdmin(admin.getId());
+        log.info("Admin {} reset the password of {}", actor.email(), admin.getEmail());
+        return new AdminSetPasswordResponse(admin.getId(), admin.getEmail(), temporary);
+    }
+
+    @Transactional
+    public void deleteAdmin(UUID id) {
+        AdminPrincipal actor = AuthContext.currentAdmin();
+        if (actor.id().equals(id)) throw new BadRequestException("You can't delete your own account.");
+        AdminUser admin = find(id);
+        if (repo.count() <= 1) throw new BadRequestException("At least one admin must remain.");
+        repo.delete(admin);
+        log.info("Admin {} deleted admin {}", actor.email(), admin.getEmail());
+    }
+
+    private static AdminUserDto toDto(AdminUser a) {
+        return new AdminUserDto(a.getId(), a.getEmail(), a.getFullName(), a.isMustChangePassword(), a.getCreatedAt());
+    }
+
     public List<AdminUserDto> listAdmins() {
         return repo.findAll().stream()
-                .map(a -> new AdminUserDto(a.getId(), a.getEmail(), a.getFullName(),
-                        a.isMustChangePassword(), a.getCreatedAt()))
+                .sorted(java.util.Comparator.comparing(AdminUser::getCreatedAt,
+                        java.util.Comparator.nullsFirst(java.util.Comparator.naturalOrder())))
+                .map(AdminService::toDto)
                 .toList();
     }
 
@@ -217,6 +284,7 @@ public class AdminService {
 
         admin.setPasswordHash(encoder.encode(req.newPassword()));
         // Proving control of the mailbox is the way out of a lockout.
+        admin.setMustChangePassword(false); // they just chose their own password
         admin.setFailedLoginCount(0);
         admin.setLockedUntil(null);
         repo.save(admin);

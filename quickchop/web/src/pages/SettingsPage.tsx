@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { AdminUsersApi, AuthApi, MenuApi, SettingsApi } from "@/api/endpoints";
-import { AdminInviteResult, AppSettings } from "@/api/types";
+import { AdminInviteResult, AdminUser, AppSettings } from "@/api/types";
 import { useAuth } from "@/store/auth";
 
 type Tab = "restaurant" | "delivery" | "announcement" | "team" | "security";
@@ -126,6 +126,23 @@ function RestaurantSettings({ tab }: { tab: Tab }) {
             <NumField label="Max delivery distance (km)" value={form.maxDeliveryKm} onChange={(v) => set("maxDeliveryKm", v)} />
             <NumField label="Free delivery over (GHS, 0 = off)" value={form.freeDeliveryThreshold} onChange={(v) => set("freeDeliveryThreshold", v)} />
             <NumField label="Minimum order (GHS, 0 = none)" value={form.minOrderAmount} onChange={(v) => set("minOrderAmount", v)} />
+          </div>
+
+          <Divider label="Self-pickup" />
+          <p className="mb-3 text-sm text-ink-muted">
+            Shown to customers who choose self-pickup: "Ready for pickup in ~{form.pickupReadyMinutes} min".
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <NumField label="Pickup ready in (minutes)" value={form.pickupReadyMinutes} onChange={(v) => set("pickupReadyMinutes", Math.round(v))} step="1" min="1" />
+          </div>
+
+          <Divider label="Cart extras" />
+          <p className="mb-3 text-sm text-ink-muted">
+            Customers can add drinks and extra chicken from your menu in the cart (priced as on the menu). Extra salad
+            uses the price below — set it to 0 to hide extra salad from the app.
+          </p>
+          <div className="grid grid-cols-2 gap-3">
+            <NumField label="Extra salad price (GHS, 0 = off)" value={form.extraSaladPrice} onChange={(v) => set("extraSaladPrice", v)} />
           </div>
 
           <Divider label="Store location" />
@@ -285,22 +302,43 @@ function PromoImageField({ value, onChange }: { value: string; onChange: (v: str
   );
 }
 
-/** Invite and list admins. The temporary password is shown once, here, because the
- *  server only keeps its hash — if the email does not arrive there is no second copy. */
+/** Generated default password suggestion (admin can overwrite it). */
+function suggestPassword() {
+  const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789";
+  const bytes = new Uint32Array(12);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => alphabet[b % alphabet.length]).join("");
+}
+
+const errMsg = (e: unknown, fallback: string) => (e as any)?.response?.data?.message ?? fallback;
+
+/**
+ * Admin accounts: create (with a default password), edit name/email, reset another
+ * admin's password to a default, and delete. Anyone on a default password must choose
+ * their own at next sign-in (ForcePasswordChange).
+ */
 function TeamSettings() {
   const qc = useQueryClient();
+  const myEmail = useAuth((s) => s.email);
   const { data: admins, isLoading } = useQuery({ queryKey: ["admins"], queryFn: AdminUsersApi.list });
   const [email, setEmail] = useState("");
   const [fullName, setFullName] = useState("");
-  const [issued, setIssued] = useState<AdminInviteResult | null>(null);
+  const [password, setPassword] = useState(suggestPassword);
+  /** Credentials to hand over after a create or reset — shown once. */
+  const [issued, setIssued] = useState<{ title: string; email: string; password: string; emailed?: boolean } | null>(null);
+  const [editing, setEditing] = useState<AdminUser | null>(null);
+  const [resetting, setResetting] = useState<AdminUser | null>(null);
+  const [deleting, setDeleting] = useState<AdminUser | null>(null);
+  const refresh = () => qc.invalidateQueries({ queryKey: ["admins"] });
 
   const invite = useMutation({
-    mutationFn: () => AdminUsersApi.invite({ email: email.trim(), fullName: fullName.trim() }),
-    onSuccess: (res) => {
-      setIssued(res);
+    mutationFn: () => AdminUsersApi.invite({ email: email.trim(), fullName: fullName.trim(), password: password.trim() || undefined }),
+    onSuccess: (res: AdminInviteResult) => {
+      setIssued({ title: "Admin created", email: res.email, password: res.temporaryPassword, emailed: res.emailed });
       setEmail("");
       setFullName("");
-      qc.invalidateQueries({ queryKey: ["admins"] });
+      setPassword(suggestPassword());
+      refresh();
     },
   });
 
@@ -308,73 +346,216 @@ function TeamSettings() {
     <>
       <h2 className="mb-1 text-lg font-black text-ink">Team</h2>
       <p className="mb-5 text-sm text-ink-muted">
-        Admins can manage orders, the menu and settings. A new admin gets a temporary password and must choose
-        their own the first time they sign in.
+        Admins can manage orders, the menu and settings. New accounts and password resets get a default password;
+        the admin must choose their own the first time they sign in with it.
       </p>
 
       <div className="mb-6 rounded-xl border border-line">
         {isLoading ? (
           <p className="p-4 text-sm text-ink-muted">Loading…</p>
         ) : (
-          (admins ?? []).map((a) => (
-            <div key={a.id} className="flex items-center gap-3 border-b border-line p-3 last:border-0">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-brand/10 text-sm font-bold text-brand">
-                {(a.fullName || a.email).charAt(0).toUpperCase()}
+          (admins ?? []).map((a) => {
+            const me = a.email.toLowerCase() === (myEmail ?? "").toLowerCase();
+            return (
+              <div key={a.id} className="flex flex-wrap items-center gap-3 border-b border-line p-3 last:border-0">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-brand/10 text-sm font-bold text-brand">
+                  {(a.fullName || a.email).charAt(0).toUpperCase()}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-sm font-semibold text-ink">
+                    {a.fullName || "—"} {me && <span className="ml-1 text-xs font-bold text-brand">(you)</span>}
+                  </p>
+                  <p className="truncate text-xs text-ink-muted">{a.email}</p>
+                </div>
+                {a.mustChangePassword && (
+                  <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
+                    On default password
+                  </span>
+                )}
+                <div className="flex gap-1">
+                  <IconBtn label="Edit" onClick={() => setEditing(a)}>✏️</IconBtn>
+                  {!me && <IconBtn label="Reset password" onClick={() => setResetting(a)}>🔑</IconBtn>}
+                  {!me && <IconBtn label="Delete" danger onClick={() => setDeleting(a)}>🗑️</IconBtn>}
+                </div>
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-semibold text-ink">{a.fullName || "—"}</p>
-                <p className="truncate text-xs text-ink-muted">{a.email}</p>
-              </div>
-              {a.mustChangePassword && (
-                <span className="rounded-full bg-amber-100 px-2.5 py-1 text-xs font-semibold text-amber-700">
-                  Pending first sign-in
-                </span>
-              )}
-            </div>
-          ))
+            );
+          })
         )}
       </div>
 
-      {issued && (
-        <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
-          <p className="text-sm font-bold text-emerald-900">Admin created — {issued.email}</p>
-          <p className="mt-1 text-sm text-emerald-800">
-            Temporary password: <code className="rounded bg-white px-2 py-0.5 font-mono font-bold">{issued.temporaryPassword}</code>
-          </p>
-          <p className="mt-2 text-xs text-emerald-700">
-            {issued.emailed
-              ? "Also emailed to them. This is the only time it is shown — copy it if you want a backup."
-              : "Email is not configured, so send this to them yourself. It is not shown again."}
-          </p>
-          <button type="button" onClick={() => setIssued(null)}
-                  className="mt-3 text-xs font-semibold text-emerald-800 hover:underline">
-            Dismiss
-          </button>
-        </div>
-      )}
+      {issued && <IssuedCredentials {...issued} onDismiss={() => setIssued(null)} />}
 
-      <Divider label="Invite an admin" />
-      <form
-        onSubmit={(e) => { e.preventDefault(); invite.mutate(); }}
-        className="space-y-1"
-      >
+      <Divider label="Create an admin" />
+      <form onSubmit={(e) => { e.preventDefault(); invite.mutate(); }} className="space-y-1">
         <Field label="Full name">
           <input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} placeholder="Ama Mensah" />
         </Field>
         <Field label="Email">
           <input className="input" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="ama@example.com" />
         </Field>
-        <button type="submit" disabled={invite.isPending}
-                className="btn-primary mt-3 px-6 py-2.5 disabled:opacity-40">
+        <PasswordField value={password} onChange={setPassword} />
+        <button type="submit" disabled={invite.isPending} className="btn-primary mt-3 px-6 py-2.5 disabled:opacity-40">
           {invite.isPending ? "Creating…" : "Create admin"}
         </button>
-        {invite.isError && (
-          <p className="mt-2 text-sm font-semibold text-red-600">
-            {(invite.error as any)?.response?.data?.message ?? "Could not create that admin."}
-          </p>
-        )}
+        {invite.isError && <p className="mt-2 text-sm font-semibold text-red-600">{errMsg(invite.error, "Could not create that admin.")}</p>}
       </form>
+
+      {editing && (
+        <EditAdminModal admin={editing} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); refresh(); }} />
+      )}
+      {resetting && (
+        <ResetPasswordModal
+          admin={resetting}
+          onClose={() => setResetting(null)}
+          onDone={(pw) => {
+            setIssued({ title: "Password reset", email: resetting.email, password: pw });
+            setResetting(null);
+            refresh();
+          }}
+        />
+      )}
+      {deleting && (
+        <DeleteAdminModal admin={deleting} onClose={() => setDeleting(null)} onDeleted={() => { setDeleting(null); refresh(); }} />
+      )}
     </>
+  );
+}
+
+function IconBtn({ label, onClick, danger, children }: { label: string; onClick: () => void; danger?: boolean; children: React.ReactNode }) {
+  return (
+    <button type="button" title={label} aria-label={label} onClick={onClick}
+            className={`flex h-8 w-8 items-center justify-center rounded-lg border border-line text-sm transition hover:bg-canvas ${danger ? "hover:border-red-300 hover:bg-red-50" : ""}`}>
+      {children}
+    </button>
+  );
+}
+
+function PasswordField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  return (
+    <Field label="Default password">
+      <div className="flex gap-2">
+        <input className="input font-mono" value={value} onChange={(e) => onChange(e.target.value)} minLength={8} required />
+        <button type="button" onClick={() => onChange(suggestPassword())} className="btn-ghost whitespace-nowrap px-3 text-sm">
+          Generate
+        </button>
+      </div>
+      <p className="mt-1 text-xs text-ink-muted">At least 8 characters. They'll be asked to change it when they first sign in.</p>
+    </Field>
+  );
+}
+
+function IssuedCredentials({ title, email, password, emailed, onDismiss }: { title: string; email: string; password: string; emailed?: boolean; onDismiss: () => void }) {
+  const [copied, setCopied] = useState(false);
+  return (
+    <div className="mb-5 rounded-xl border border-emerald-200 bg-emerald-50 p-4">
+      <p className="text-sm font-bold text-emerald-900">{title} — {email}</p>
+      <p className="mt-1 text-sm text-emerald-800">
+        Default password: <code className="rounded bg-white px-2 py-0.5 font-mono font-bold">{password}</code>
+        <button type="button" className="ml-2 text-xs font-semibold text-emerald-800 hover:underline"
+                onClick={() => navigator.clipboard?.writeText(password).then(() => setCopied(true))}>
+          {copied ? "Copied ✓" : "Copy"}
+        </button>
+      </p>
+      <p className="mt-2 text-xs text-emerald-700">
+        {emailed === true
+          ? "Also emailed to them. This is the only time it is shown here."
+          : "Pass this to them yourself — it is not shown again. They must change it at first sign-in."}
+      </p>
+      <button type="button" onClick={onDismiss} className="mt-3 text-xs font-semibold text-emerald-800 hover:underline">Dismiss</button>
+    </div>
+  );
+}
+
+function Modal({ title, children, onClose }: { title: string; children: React.ReactNode; onClose: () => void }) {
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [onClose]);
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
+      <div className="card w-full max-w-md p-6 shadow-2xl">
+        <div className="mb-4 flex items-start justify-between gap-3">
+          <h3 className="text-lg font-black text-ink">{title}</h3>
+          <button type="button" onClick={onClose} aria-label="Close" className="text-ink-muted hover:text-ink">✕</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function EditAdminModal({ admin, onClose, onSaved }: { admin: AdminUser; onClose: () => void; onSaved: () => void }) {
+  const [fullName, setFullName] = useState(admin.fullName ?? "");
+  const [email, setEmail] = useState(admin.email);
+  const myEmail = useAuth((s) => s.email);
+  const setAuth = useAuth((s) => s.setAuth);
+  const save = useMutation({
+    mutationFn: () => AdminUsersApi.update(admin.id, { fullName: fullName.trim(), email: email.trim() }),
+    onSuccess: (fresh) => {
+      // Editing yourself: keep the header name/email in step.
+      const st = useAuth.getState();
+      if (admin.email.toLowerCase() === (myEmail ?? "").toLowerCase() && st.token) {
+        setAuth(st.token, fresh.email, fresh.fullName, st.mustChangePassword);
+      }
+      onSaved();
+    },
+  });
+  return (
+    <Modal title="Edit admin" onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); save.mutate(); }}>
+        <Field label="Full name"><input className="input" required value={fullName} onChange={(e) => setFullName(e.target.value)} /></Field>
+        <Field label="Email (used to sign in)"><input className="input" required type="email" value={email} onChange={(e) => setEmail(e.target.value)} /></Field>
+        {save.isError && <p className="mb-2 text-sm font-semibold text-red-600">{errMsg(save.error, "Could not save.")}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-ghost px-4 py-2">Cancel</button>
+          <button type="submit" disabled={save.isPending} className="btn-primary px-5 py-2 disabled:opacity-40">{save.isPending ? "Saving…" : "Save"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ResetPasswordModal({ admin, onClose, onDone }: { admin: AdminUser; onClose: () => void; onDone: (pw: string) => void }) {
+  const [password, setPassword] = useState(suggestPassword);
+  const reset = useMutation({
+    mutationFn: () => AdminUsersApi.setPassword(admin.id, password.trim() || undefined),
+    onSuccess: (res) => onDone(res.temporaryPassword),
+  });
+  return (
+    <Modal title={`Reset password — ${admin.fullName || admin.email}`} onClose={onClose}>
+      <form onSubmit={(e) => { e.preventDefault(); reset.mutate(); }}>
+        <p className="mb-4 text-sm text-ink-muted">
+          Their current password stops working now. They sign in with this default password and are then asked to choose their own.
+        </p>
+        <PasswordField value={password} onChange={setPassword} />
+        {reset.isError && <p className="mb-2 text-sm font-semibold text-red-600">{errMsg(reset.error, "Could not reset the password.")}</p>}
+        <div className="mt-4 flex justify-end gap-2">
+          <button type="button" onClick={onClose} className="btn-ghost px-4 py-2">Cancel</button>
+          <button type="submit" disabled={reset.isPending} className="btn-primary px-5 py-2 disabled:opacity-40">{reset.isPending ? "Resetting…" : "Reset password"}</button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function DeleteAdminModal({ admin, onClose, onDeleted }: { admin: AdminUser; onClose: () => void; onDeleted: () => void }) {
+  const del = useMutation({ mutationFn: () => AdminUsersApi.remove(admin.id), onSuccess: onDeleted });
+  return (
+    <Modal title="Delete admin?" onClose={onClose}>
+      <p className="text-sm text-ink">
+        <b>{admin.fullName || admin.email}</b> ({admin.email}) will lose access to the dashboard immediately. This can't be undone —
+        you can create them again later if needed.
+      </p>
+      {del.isError && <p className="mt-3 text-sm font-semibold text-red-600">{errMsg(del.error, "Could not delete.")}</p>}
+      <div className="mt-5 flex justify-end gap-2">
+        <button type="button" onClick={onClose} className="btn-ghost px-4 py-2">Cancel</button>
+        <button type="button" disabled={del.isPending} onClick={() => del.mutate()}
+                className="rounded-xl bg-red-600 px-5 py-2 text-sm font-bold text-white hover:bg-red-700 disabled:opacity-40">
+          {del.isPending ? "Deleting…" : "Delete admin"}
+        </button>
+      </div>
+    </Modal>
   );
 }
 

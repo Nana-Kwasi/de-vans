@@ -113,7 +113,7 @@ public class AdminInsightsService {
 
         // Favourite dishes by quantity across non-cancelled orders.
         Map<UUID, Long> qty = new HashMap<>();
-        counted.forEach(o -> o.getItems().forEach(i -> qty.merge(i.getMenuItemId(), (long) i.getQuantity(), Long::sum)));
+        counted.forEach(o -> o.getItems().stream().filter(i -> i.getMenuItemId() != null).forEach(i -> qty.merge(i.getMenuItemId(), (long) i.getQuantity(), Long::sum)));
         List<FavouriteItemDto> favourites = qty.entrySet().stream()
                 .sorted(Map.Entry.<UUID, Long>comparingByValue().reversed())
                 .limit(3)

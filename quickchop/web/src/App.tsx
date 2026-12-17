@@ -1,4 +1,5 @@
-import { Navigate, Route, Routes } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { useManifestForPath, usePushMessages } from "@/lib/usePushMessages";
 import { useAuth } from "@/store/auth";
 import { Layout } from "@/components/Layout";
 import { LoginPage } from "@/pages/LoginPage";
@@ -11,6 +12,7 @@ import { OrderDetailPage } from "@/pages/OrderDetailPage";
 import { MenuManagementPage } from "@/pages/MenuManagementPage";
 import { SalesOverviewPage } from "@/pages/SalesOverviewPage";
 import { CustomersPage } from "@/pages/CustomersPage";
+import { MessagesPage } from "@/pages/MessagesPage";
 import { SupportPage } from "@/pages/SupportPage";
 import { DashboardPage } from "@/pages/DashboardPage";
 import { ReviewsPage } from "@/pages/ReviewsPage";
@@ -31,6 +33,9 @@ function RequireAuth({ children }: { children: JSX.Element }) {
 }
 
 export default function App() {
+  const { pathname } = useLocation();
+  usePushMessages();
+  useManifestForPath(pathname);
   return (
     <div className="min-h-screen bg-canvas">
       <Routes>
@@ -69,6 +74,7 @@ export default function App() {
           <Route path="/menu" element={<MenuManagementPage />} />
           <Route path="/sales" element={<SalesOverviewPage />} />
           <Route path="/customers" element={<CustomersPage />} />
+          <Route path="/messages" element={<MessagesPage />} />
           <Route path="/reviews" element={<ReviewsPage />} />
           <Route path="/support" element={<SupportPage />} />
           <Route path="/settings" element={<SettingsPage />} />

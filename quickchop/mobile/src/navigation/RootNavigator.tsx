@@ -1,7 +1,7 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { Platform } from "react-native";
 import * as Linking from "expo-linking";
-import { NavigationContainer, LinkingOptions } from "@react-navigation/native";
+import { NavigationContainer, LinkingOptions, useNavigationContainerRef } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -26,6 +26,7 @@ import { DeliveryAddressesScreen } from "@/screens/DeliveryAddressesScreen";
 import { NotificationsScreen } from "@/screens/NotificationsScreen";
 import { HelpSupportScreen } from "@/screens/HelpSupportScreen";
 import { PolicyGate } from "@/components/PolicyGate";
+import { usePushNotifications } from "@/hooks/usePushNotifications";
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<TabParamList>();
@@ -97,6 +98,9 @@ const linking: LinkingOptions<RootStackParamList> = {
 export function RootNavigator() {
   const init = useAuth((s) => s.init);
   const loadConfig = useConfig((s) => s.load);
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  const [navigationReady, setNavigationReady] = useState(false);
+  usePushNotifications(navigationRef, navigationReady);
 
   useEffect(() => {
     init();
@@ -107,7 +111,7 @@ export function RootNavigator() {
   // and on the account tabs (Orders / Payment / Profile) — see each screen.
   // The Welcome screen shows on every launch, then the user enters the app.
   return (
-    <NavigationContainer linking={linking}>
+    <NavigationContainer linking={linking} ref={navigationRef} onReady={() => setNavigationReady(true)}>
       <Stack.Navigator
         initialRouteName="Welcome"
         screenOptions={{ headerShown: false, contentStyle: { backgroundColor: colors.bg } }}

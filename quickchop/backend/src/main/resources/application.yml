@@ -140,8 +140,22 @@ paystack:
   channels: ${PAYSTACK_CHANNELS:mobile_money}
 
 fcm:
-  # Path to the Firebase service-account JSON, or leave blank to disable push in dev.
+  # Firebase service account (project de-vans) used to push to the Android app. Give
+  # either the JSON itself (Cloud Run mounts it from Secret Manager into this variable)
+  # or a path to the file. Both blank disables Android push (logged instead).
+  credentials-json: ${FCM_CREDENTIALS_JSON:}
   credentials-path: ${FCM_CREDENTIALS_PATH:}
+
+push:
+  # iPhone pushes go through Expo's push service, which needs no key here; an access
+  # token is only required if "enhanced push security" is turned on in the Expo project.
+  expo-access-token: ${EXPO_ACCESS_TOKEN:}
+  # Web Push (rider portal + admin dashboard). Generate once with
+  #   mvn -q exec:java -Dexec.mainClass=com.quickchop.service.push.VapidKeys
+  # Both blank disables browser push. The subject is a contact push services may use.
+  vapid-public-key: ${VAPID_PUBLIC_KEY:}
+  vapid-private-key: ${VAPID_PRIVATE_KEY:}
+  vapid-subject: ${VAPID_SUBJECT:mailto:admin@qookaqooks.com}
 
 app:
   mail:

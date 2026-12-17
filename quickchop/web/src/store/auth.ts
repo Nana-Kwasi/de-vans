@@ -27,3 +27,13 @@ export const useAuth = create<AuthState>()(
     { name: "quickchop-admin-auth" }
   )
 );
+
+/**
+ * The password just used to sign in, kept in memory only (never persisted) so the forced
+ * change-password dialog doesn't make someone retype the default password they just typed.
+ */
+let lastLoginPassword: string | null = null;
+export const rememberLoginPassword = (p: string | null) => {
+  lastLoginPassword = p;
+};
+export const takeLoginPassword = () => lastLoginPassword;

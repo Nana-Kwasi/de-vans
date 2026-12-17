@@ -73,6 +73,29 @@ public class AdminController {
         return adminService.listAdmins();
     }
 
+    @PatchMapping("/users/{id}")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Edit an admin's name or email")
+    public AdminUserDto updateAdmin(@PathVariable UUID id, @Valid @RequestBody AdminUpdateRequest req) {
+        return adminService.updateAdmin(id, req);
+    }
+
+    @PostMapping("/users/{id}/password")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Reset another admin to a default password",
+               description = "Blank password = generate one. They must change it at next sign-in.")
+    public AdminSetPasswordResponse setAdminPassword(@PathVariable UUID id,
+                                                     @Valid @RequestBody(required = false) AdminSetPasswordRequest req) {
+        return adminService.setDefaultPassword(id, req);
+    }
+
+    @DeleteMapping("/users/{id}")
+    @SecurityRequirement(name = "bearerAuth")
+    @Operation(summary = "Delete another admin (not yourself, never the last one)")
+    public void deleteAdmin(@PathVariable UUID id) {
+        adminService.deleteAdmin(id);
+    }
+
     @GetMapping("/search")
     @SecurityRequirement(name = "bearerAuth")
     @Operation(summary = "Global search across orders, customers, menu and riders (admin)")

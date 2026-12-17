@@ -1,4 +1,4 @@
-import React from "react";
+import React, { useEffect, useState } from "react";
 import { View, Text, FlatList, StyleSheet, TextInput, Pressable, Image } from "react-native";
 import { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { Ionicons } from "@expo/vector-icons";
@@ -7,7 +7,8 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { PillButton } from "@/components/PillButton";
 import { PriceActionButton } from "@/components/PriceActionButton";
 import { QtyStepper } from "@/components/QtyStepper";
-import { AddDrinks } from "@/components/AddDrinks";
+import { CartExtras } from "@/components/CartExtras";
+import { ExtrasSheet, useAvailableExtras } from "@/components/ExtrasSheet";
 import { colors, radii, money } from "@/theme/glass";
 import { estimateDeliveryFee, withinDeliveryArea } from "@/lib/delivery";
 import { foodEmoji } from "@/lib/menu";
@@ -21,13 +22,28 @@ import { useDeviceLocation } from "@/hooks/useDeviceLocation";
 type Props = NativeStackScreenProps<RootStackParamList, "Cart">;
 
 export function CartScreen({ navigation }: Props) {
-  const { lines, updateQty, remove, subtotal } = useCart();
+  const { lines, updateQty, remove, subtotal, extraSalad } = useCart();
   const { coords } = useDeviceLocation();
   const session = useAuth((s) => s.session);
   const config = useConfig((s) => s.config);
   const fulfillment = usePrefs((s) => s.fulfillment);
   const setFulfillment = usePrefs((s) => s.setFulfillment);
   const sub = subtotal();
+
+  // Extras sheet: pops up once when the customer first reaches the cart, reopenable after.
+  const [extrasOpen, setExtrasOpen] = useState(false);
+  const { tabs: extraTabs } = useAvailableExtras();
+  const extrasPrompted = useCart((s) => s.extrasPrompted);
+  const setExtrasPrompted = useCart((s) => s.setExtrasPrompted);
+  useEffect(() => {
+    if (extrasPrompted || lines.length === 0 || extraTabs.length === 0) return;
+    // Short delay lets the screen's push animation finish so the sheet doesn't stutter.
+    const t = setTimeout(() => {
+      setExtrasOpen(true);
+      setExtrasPrompted();
+    }, 350);
+    return () => clearTimeout(t);
+  }, [extrasPrompted, lines.length, extraTabs.length, setExtrasPrompted]);
   const isPickup = fulfillment === "pickup";
   // Free delivery once the subtotal clears the admin-set threshold (0 = off).
   const freeDelivery = !isPickup && config.freeDeliveryThreshold > 0 && sub >= config.freeDeliveryThreshold;
@@ -66,8 +82,8 @@ export function CartScreen({ navigation }: Props) {
         data={lines}
         keyExtractor={(l) => l.item.id}
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={{ paddingTop: 8, paddingBottom: 320 }}
-        ListFooterComponent={<AddDrinks />}
+        contentContainerStyle={{ paddingTop: 8, paddingBottom: 440 }}
+        ListFooterComponent={<CartExtras onOpenExtras={() => setExtrasOpen(true)} />}
         renderItem={({ item: line }) => (
           <View style={styles.card}>
             <View style={styles.thumb}>
@@ -122,6 +138,9 @@ export function CartScreen({ navigation }: Props) {
         </View>
 
         <Row label="Subtotal" value={money(sub)} />
+        {extraSalad > 0 && (config.extraSaladPrice ?? 0) > 0 && (
+          <Row label={`incl. extra salad ×${extraSalad}`} value={money((config.extraSaladPrice ?? 0) * extraSalad)} />
+        )}
         <Row
           label={isPickup ? "Delivery fee" : "Delivery fee (est.)"}
           value={isPickup || freeDelivery ? "Free" : feeEstimate != null ? money(feeEstimate) : "At checkout"}
@@ -140,6 +159,7 @@ export function CartScreen({ navigation }: Props) {
           style={{ marginTop: 14 }}
         />
       </View>
+      <ExtrasSheet visible={extrasOpen} onClose={() => setExtrasOpen(false)} />
     </ScreenBackground>
   );
 }

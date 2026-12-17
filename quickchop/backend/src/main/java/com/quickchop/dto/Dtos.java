@@ -62,7 +62,10 @@ public final class Dtos {
             BigDecimal storeLng,
             // Straight-line km × this = billed road km. Sent so the app quotes the same fee
             // the server charges. Server config, not an admin setting.
-            BigDecimal deliveryRoadFactor) {}
+            BigDecimal deliveryRoadFactor,
+            // Price of one extra salad from the cart; 0 = not offered.
+            BigDecimal extraSaladPrice,
+            int pickupReadyMinutes) {}
 
     // All fields optional — only the ones sent are updated.
     public record SettingsUpdateRequest(
@@ -86,7 +89,9 @@ public final class Dtos {
             @DecimalMin("0.0") BigDecimal minOrderAmount,
             @DecimalMin("0.0") BigDecimal maxDeliveryKm,
             BigDecimal storeLat,
-            BigDecimal storeLng) {}
+            BigDecimal storeLng,
+            @DecimalMin("0.0") BigDecimal extraSaladPrice,
+            @Min(1) @Max(240) Integer pickupReadyMinutes) {}
 
     // ---------- Customer ----------
     public record CustomerRequest(
@@ -99,6 +104,17 @@ public final class Dtos {
                               String defaultAddress, OffsetDateTime createdAt) {}
 
     public record FcmTokenRequest(@NotBlank String fcmToken) {}
+
+    // ---------- Push notifications ----------
+    /** A phone's push token: native FCM on Android, ExponentPushToken[...] on iPhone. */
+    public record PushTokenRequest(@NotBlank @Size(max = 4096) String token, @Size(max = 20) String platform) {}
+
+    /** A browser's Web Push subscription (PushSubscription.toJSON()). */
+    public record WebPushSubscriptionRequest(@NotBlank @Size(max = 2048) String endpoint,
+                                             @NotBlank @Size(max = 256) String p256dh,
+                                             @NotBlank @Size(max = 256) String auth) {}
+
+    public record WebPushKeyDto(String publicKey) {}
 
     // ---------- Orders ----------
     public record OrderItemRequest(
@@ -115,10 +131,25 @@ public final class Dtos {
             @DecimalMin("-180") @DecimalMax("180") Double deliveryLng,   // delivery and guides the rider
             Boolean pickup,       // true = self-pickup (no delivery fee)
             @DecimalMin("0") Double deliveryAccuracyM,  // GPS accuracy of the drop-off point
-            @Size(max = 20) String contactPhone) {}
+            @Size(max = 20) String contactPhone,
+            @Min(0) @Max(20) Integer extraSaladQty) {}   // priced from settings.extraSaladPrice
 
     public record OrderItemDto(UUID id, UUID menuItemId, String name, int quantity,
                                BigDecimal unitPrice, String addOns) {}
+
+    // ---------- Broadcasts (admin message to every customer) ----------
+    public record BroadcastRequest(
+            @NotBlank @Size(max = 120) String title,
+            @NotBlank @Size(max = 1000) String message,
+            boolean push,
+            boolean sms) {}
+
+    public record BroadcastDto(UUID id, String title, String message, String channels,
+                               int pushRecipients, int smsRecipients, String sentBy,
+                               OffsetDateTime createdAt) {}
+
+    /** Who a broadcast would reach right now, shown before sending. */
+    public record BroadcastAudienceDto(long customers, long withPush, long withPhone, boolean smsConfigured) {}
 
     public record OrderStatusEventDto(OrderStatus status, OffsetDateTime changedAt) {}
 
@@ -184,7 +215,19 @@ public final class Dtos {
 
     public record AdminInviteRequest(
             @NotBlank @Email(message = "A valid email is required") String email,
-            @NotBlank String fullName) {}
+            @NotBlank String fullName,
+            // Default password for first sign-in; blank = generate one.
+            @Size(min = 8, max = 100, message = "Default password must be at least 8 characters") String password) {}
+
+    public record AdminUpdateRequest(
+            @Size(max = 120) String fullName,
+            @Email(message = "A valid email is required") String email) {}
+
+    /** Admin A sets admin B's password back to a default; B must change it at next sign-in. */
+    public record AdminSetPasswordRequest(
+            @Size(min = 8, max = 100, message = "Default password must be at least 8 characters") String password) {}
+
+    public record AdminSetPasswordResponse(UUID id, String email, String temporaryPassword) {}
 
     /** The temporary password is returned once, at creation, and never again. */
     public record AdminInviteResponse(

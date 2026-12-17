@@ -11,6 +11,7 @@ import { useAuth } from "@/store/auth";
 import { CustomerApi } from "@/api/endpoints";
 import { Customer } from "@/api/types";
 import { supabase } from "@/lib/supabase";
+import { usePrefs } from "@/store/prefs";
 
 type Props = NativeStackScreenProps<RootStackParamList, "EditProfile">;
 
@@ -18,6 +19,11 @@ export function EditProfileScreen({ navigation }: Props) {
   const customer = useAuth((s) => s.customer);
   const session = useAuth((s) => s.session);
   const setCustomer = useAuth((s) => s.setCustomer);
+  // The address chosen in Delivery addresses / detected on Home is the newest intent,
+  // so it is what this field shows; saving here updates that address in turn.
+  const selectedAddress = usePrefs((s) => s.addresses.find((a) => a.id === s.selectedId) ?? null);
+  const updateAddress = usePrefs((s) => s.updateAddress);
+  const addAddress = usePrefs((s) => s.addAddress);
 
   // Pull the saved profile from the backend so the fields show real bio data.
   const { data: me, isLoading } = useQuery<Customer>({
@@ -29,7 +35,7 @@ export function EditProfileScreen({ navigation }: Props) {
   const email = me?.email ?? customer?.email ?? session?.user?.email ?? "";
   const [fullName, setFullName] = useState(customer?.fullName ?? "");
   const [phone, setPhone] = useState(customer?.phoneNumber ?? "");
-  const [address, setAddress] = useState(customer?.defaultAddress ?? "");
+  const [address, setAddress] = useState(selectedAddress?.address ?? customer?.defaultAddress ?? "");
   const [password, setPassword] = useState("");
   const [savingBio, setSavingBio] = useState(false);
   const [savingPass, setSavingPass] = useState(false);
@@ -40,7 +46,7 @@ export function EditProfileScreen({ navigation }: Props) {
       inited.current = true;
       setFullName(me.fullName ?? "");
       setPhone(me.phoneNumber ?? "");
-      setAddress(me.defaultAddress ?? "");
+      setAddress(selectedAddress?.address ?? me.defaultAddress ?? "");
       setCustomer(me);
     }
   }, [me, setCustomer]);
@@ -56,6 +62,12 @@ export function EditProfileScreen({ navigation }: Props) {
         defaultAddress: address.trim() || undefined,
       });
       setCustomer(saved);
+      // Keep the saved-address list and the Home header in step with the profile.
+      const addr = address.trim();
+      if (addr && addr !== selectedAddress?.address) {
+        if (selectedAddress) updateAddress(selectedAddress.id, selectedAddress.label, addr);
+        else addAddress("Home", addr);
+      }
       Alert.alert("Saved", "Your profile has been updated.");
     } catch (e: any) {
       Alert.alert("Couldn't save", e?.response?.data?.message ?? "Please try again.");

@@ -8,6 +8,8 @@ export interface Coords {
 
 export interface DeviceLocation {
   label: string;
+  /** Fuller street-level address for saving, e.g. "12 Ring Rd, Osu, Accra". */
+  fullAddress: string | null;
   coords: Coords | null;
   loading: boolean;
   denied: boolean;
@@ -18,6 +20,7 @@ export interface DeviceLocation {
 export function useDeviceLocation(): DeviceLocation {
   const [state, setState] = useState<DeviceLocation>({
     label: "Detecting location…",
+    fullAddress: null,
     coords: null,
     loading: true,
     denied: false,
@@ -29,7 +32,7 @@ export function useDeviceLocation(): DeviceLocation {
       try {
         const { status } = await Location.requestForegroundPermissionsAsync();
         if (status !== "granted") {
-          if (active) setState({ label: "Set your location", coords: null, loading: false, denied: true });
+          if (active) setState({ label: "Set your location", fullAddress: null, coords: null, loading: false, denied: true });
           return;
         }
         const pos = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
@@ -42,9 +45,12 @@ export function useDeviceLocation(): DeviceLocation {
           const secondary = place.city || place.region || place.country;
           label = [primary, secondary].filter(Boolean).slice(0, 2).join(", ") || label;
         }
-        setState({ label, coords, loading: false, denied: false });
+        const street = place ? [place.streetNumber, place.street].filter(Boolean).join(" ") : "";
+        const parts = place ? [place.name !== place.street ? place.name : null, street, place.district, place.city || place.subregion] : [];
+        const fullAddress = parts.filter((p, i, arr) => p && arr.indexOf(p) === i).join(", ") || (place ? label : null);
+        setState({ label, fullAddress, coords, loading: false, denied: false });
       } catch {
-        if (active) setState({ label: "Set your location", coords: null, loading: false, denied: false });
+        if (active) setState({ label: "Set your location", fullAddress: null, coords: null, loading: false, denied: false });
       }
     })();
     return () => {

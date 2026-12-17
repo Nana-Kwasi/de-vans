@@ -33,4 +33,19 @@ public class AsyncConfig {
         executor.initialize();
         return executor;
     }
+
+    /** Push notifications: each send is an HTTP call to Firebase, Expo or a browser push
+     *  service, so it runs here instead of on the request thread. */
+    @Bean("pushExecutor")
+    public Executor pushExecutor() {
+        ThreadPoolTaskExecutor executor = new ThreadPoolTaskExecutor();
+        executor.setCorePoolSize(2);
+        executor.setMaxPoolSize(4);
+        executor.setQueueCapacity(500);
+        executor.setThreadNamePrefix("push-");
+        executor.setRejectedExecutionHandler(
+                new java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy());
+        executor.initialize();
+        return executor;
+    }
 }

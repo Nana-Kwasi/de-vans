@@ -1,5 +1,6 @@
 package com.quickchop.service;
 
+import com.quickchop.entity.PushDevice;
 import com.quickchop.config.AuthContext;
 import com.quickchop.dto.Dtos.*;
 import com.quickchop.entity.Customer;
@@ -13,9 +14,11 @@ import java.util.UUID;
 public class CustomerService {
 
     private final CustomerRepository repo;
+    private final NotificationService notifications;
 
-    public CustomerService(CustomerRepository repo) {
+    public CustomerService(CustomerRepository repo, NotificationService notifications) {
         this.repo = repo;
+        this.notifications = notifications;
     }
 
     /** Create (or return existing) profile for the currently-authenticated Supabase user. */
@@ -38,10 +41,17 @@ public class CustomerService {
         return repo.findAll().stream().map(CustomerService::toDto).toList();
     }
 
+    /** Old app builds: the token alone. Kept so they keep registering after the update. */
     public void updateFcmToken(String token) {
-        Customer c = currentEntity();
-        c.setFcmToken(token);
-        repo.save(c);
+        registerPushToken(token, null);
+    }
+
+    public void registerPushToken(String token, String platform) {
+        notifications.registerApp(PushDevice.OwnerType.CUSTOMER, currentEntity().getId(), token, platform);
+    }
+
+    public void removePushToken(String token) {
+        notifications.unregister(PushDevice.OwnerType.CUSTOMER, currentEntity().getId(), token);
     }
 
     /** The Customer row for the current request, resolved from the Supabase auth id. */

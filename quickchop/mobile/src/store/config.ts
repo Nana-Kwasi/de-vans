@@ -27,6 +27,8 @@ export const DEFAULT_CONFIG: AppConfig = {
   maxDeliveryKm: 25,
   storeLat: 5.6072,
   storeLng: -0.2838,
+  extraSaladPrice: 0,
+  pickupReadyMinutes: 15,
 };
 
 interface ConfigState {

@@ -18,6 +18,9 @@ public interface RiderRepository extends JpaRepository<Rider, UUID> {
     boolean existsByEmail(String email);
     List<Rider> findAllByOrderByCreatedAtDesc();
 
+    /** Riders who should hear about new delivery requests. */
+    List<Rider> findByActiveTrueAndOnlineTrue();
+
     @Query("""
            select r from Rider r
             where lower(r.fullName) like :q or (:phone <> '' and r.phoneNumber like :phone)

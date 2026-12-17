@@ -1,5 +1,8 @@
 package com.quickchop.controller;
 
+import com.quickchop.config.AuthContext;
+import com.quickchop.entity.PushDevice;
+import com.quickchop.service.NotificationService;
 import com.quickchop.dto.Dtos.*;
 import com.quickchop.service.DeliveryService;
 import com.quickchop.service.RiderService;
@@ -21,8 +24,11 @@ public class RiderController {
 
     private final RiderService riderService;
     private final DeliveryService deliveryService;
+    private final NotificationService notifications;
 
-    public RiderController(RiderService riderService, DeliveryService deliveryService) {
+    public RiderController(RiderService riderService, DeliveryService deliveryService,
+                           NotificationService notifications) {
+        this.notifications = notifications;
         this.riderService = riderService;
         this.deliveryService = deliveryService;
     }
@@ -52,6 +58,19 @@ public class RiderController {
     @Operation(summary = "Sign out on every device")
     public void logout() {
         riderService.logout();
+    }
+
+    @PostMapping("/push-subscription")
+    @Operation(summary = "Turn on push notifications in this browser (new requests, assignments)")
+    public void subscribe(@Valid @RequestBody WebPushSubscriptionRequest req) {
+        notifications.registerWeb(PushDevice.OwnerType.RIDER, AuthContext.currentRider().id(),
+                req.endpoint(), req.p256dh(), req.auth());
+    }
+
+    @DeleteMapping("/push-subscription")
+    @Operation(summary = "Turn off push notifications in this browser")
+    public void unsubscribe(@Valid @RequestBody WebPushSubscriptionRequest req) {
+        notifications.unregister(PushDevice.OwnerType.RIDER, AuthContext.currentRider().id(), req.endpoint());
     }
 
     @PostMapping("/status")

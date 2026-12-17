@@ -1,13 +1,21 @@
 import { api } from "./client";
 import {
-  AdminInviteResult, AdminOrderDetail, AdminPolicy, ConsentProof, ConsentTable, Policy, AdminUser, AppSettings, CustomerInsights, SearchResults, Customer, DashboardSummary, DeliveryJob, DeliveryRoute, MenuItem,
+  AdminInviteResult, AdminOrderDetail, Broadcast, BroadcastAudience, AdminPolicy, ConsentProof, ConsentTable, Policy, AdminUser, AppSettings, CustomerInsights, SearchResults, Customer, DashboardSummary, DeliveryJob, DeliveryRoute, MenuItem,
   Order, OrderStatus, Review, RiderAdmin, RiderCredentials, SupportStatus, SupportTicket, VehicleType,
 } from "./types";
 
 export const AdminUsersApi = {
   list: () => api.get<AdminUser[]>("/api/admin/users").then((r) => r.data),
-  invite: (body: { email: string; fullName: string }) =>
+  invite: (body: { email: string; fullName: string; password?: string }) =>
     api.post<AdminInviteResult>("/api/admin/users", body).then((r) => r.data),
+  update: (id: string, body: { fullName?: string; email?: string }) =>
+    api.patch<AdminUser>(`/api/admin/users/${id}`, body).then((r) => r.data),
+  /** Reset another admin to a default password; they must change it at next sign-in. */
+  setPassword: (id: string, password?: string) =>
+    api
+      .post<{ id: string; email: string; temporaryPassword: string }>(`/api/admin/users/${id}/password`, { password })
+      .then((r) => r.data),
+  remove: (id: string) => api.delete(`/api/admin/users/${id}`).then((r) => r.data),
 };
 
 export const AuthApi = {
@@ -133,4 +141,11 @@ export const PoliciesApi = {
     api.get<ConsentTable>("/api/admin/consents", { params: { audience } }).then((r) => r.data),
   proof: (audience: "customer" | "rider", subjectId: string) =>
     api.get<ConsentProof>(`/api/admin/consents/${audience}/${subjectId}`).then((r) => r.data),
+};
+
+export const BroadcastApi = {
+  list: () => api.get<Broadcast[]>("/api/admin/broadcasts").then((r) => r.data),
+  audience: () => api.get<BroadcastAudience>("/api/admin/broadcasts/audience").then((r) => r.data),
+  send: (body: { title: string; message: string; push: boolean; sms: boolean }) =>
+    api.post<Broadcast>("/api/admin/broadcasts", body).then((r) => r.data),
 };

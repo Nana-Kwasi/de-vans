@@ -17,7 +17,8 @@ public class OrderItem {
     @JoinColumn(name = "order_id", nullable = false)
     private Order order;
 
-    @Column(name = "menu_item_id", nullable = false)
+    /** Null for lines that are not menu items (e.g. extra salad); item_name names those. */
+    @Column(name = "menu_item_id")
     private UUID menuItemId;
 
     @Column(nullable = false)
@@ -25,6 +26,9 @@ public class OrderItem {
 
     @Column(name = "unit_price", nullable = false, precision = 10, scale = 2)
     private BigDecimal unitPrice;
+
+    @Column(name = "item_name", length = 120)
+    private String itemName;
 
     @Column(name = "add_ons", columnDefinition = "text")
     private String addOns;
@@ -39,6 +43,8 @@ public class OrderItem {
     public void setQuantity(int quantity) { this.quantity = quantity; }
     public BigDecimal getUnitPrice() { return unitPrice; }
     public void setUnitPrice(BigDecimal unitPrice) { this.unitPrice = unitPrice; }
+    public String getItemName() { return itemName; }
+    public void setItemName(String itemName) { this.itemName = itemName; }
     public String getAddOns() { return addOns; }
     public void setAddOns(String addOns) { this.addOns = addOns; }
 }

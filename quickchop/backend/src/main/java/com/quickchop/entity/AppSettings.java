@@ -79,6 +79,14 @@ public class AppSettings {
     @Column(name = "store_lng", nullable = false, precision = 9, scale = 6)
     private BigDecimal storeLng;
 
+    /** Price of one extra salad added from the cart; 0 = extra salad not offered. */
+    @Column(name = "extra_salad_price", nullable = false, precision = 10, scale = 2)
+    private BigDecimal extraSaladPrice = BigDecimal.ZERO;
+
+    /** Minutes until a self-pickup order is ready, shown to the customer. */
+    @Column(name = "pickup_ready_minutes", nullable = false)
+    private int pickupReadyMinutes = 15;
+
     @UpdateTimestamp
     @Column(name = "updated_at", nullable = false)
     private OffsetDateTime updatedAt;
@@ -128,6 +136,10 @@ public class AppSettings {
     public void setStoreLat(BigDecimal storeLat) { this.storeLat = storeLat; }
     public BigDecimal getStoreLng() { return storeLng; }
     public void setStoreLng(BigDecimal storeLng) { this.storeLng = storeLng; }
+    public BigDecimal getExtraSaladPrice() { return extraSaladPrice; }
+    public void setExtraSaladPrice(BigDecimal extraSaladPrice) { this.extraSaladPrice = extraSaladPrice; }
+    public int getPickupReadyMinutes() { return pickupReadyMinutes; }
+    public void setPickupReadyMinutes(int pickupReadyMinutes) { this.pickupReadyMinutes = pickupReadyMinutes; }
     public OffsetDateTime getUpdatedAt() { return updatedAt; }
     public void setUpdatedAt(OffsetDateTime updatedAt) { this.updatedAt = updatedAt; }
 }

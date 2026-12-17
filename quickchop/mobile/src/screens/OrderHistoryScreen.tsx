@@ -40,12 +40,18 @@ export function OrderHistoryScreen({ navigation }: Props) {
   const { data: orders, isLoading, refetch, isRefetching } = useQuery<Order[]>({ queryKey: ["myOrders"], queryFn: OrderApi.mine, enabled: !!session });
   const add = useCart((s) => s.add);
   const clear = useCart((s) => s.clear);
+  const setExtraSalad = useCart((s) => s.setExtraSalad);
 
   const reorder = (order: Order) => {
     clear();
-    order.items.forEach((it) =>
-      add({ id: it.menuItemId, name: it.name, price: it.unitPrice, available: true }, it.quantity, it.addOns ?? undefined)
-    );
+    order.items.forEach((it) => {
+      // Non-menu lines (extra salad) are re-added as the extra, not as a dish.
+      if (!it.menuItemId) {
+        if (/salad/i.test(it.name)) setExtraSalad(it.quantity);
+        return;
+      }
+      add({ id: it.menuItemId, name: it.name, price: it.unitPrice, available: true }, it.quantity, it.addOns ?? undefined);
+    });
     navigation.navigate("Cart");
   };
 

@@ -239,9 +239,9 @@ mailer it silently throttles to a handful of messages an hour.
   viewer access can read `SUPABASE_DB_PASSWORD`, `SUPABASE_SERVICE_KEY`,
   `ADMIN_JWT_SECRET` and `PAYSTACK_SECRET_KEY`. Moving them into Secret Manager and
   referencing them with `--set-secrets` is the next hardening step.
-- **Push notifications are logged, not sent.** `FCM_CREDENTIALS_PATH` points at a file
-  that does not exist in the container, so `NotificationService` degrades to logging by
-  design. Mounting the service-account JSON from Secret Manager enables it.
+- **Push notifications** use two private keys mounted from Secret Manager through
+  `GCP_SECRETS` in `deploy/cloudrun.env`: `quickchop-fcm-key` (Firebase, Android) and
+  `quickchop-vapid-private-key` (Web Push, riders + admins). See PUSH-NOTIFICATIONS.md.
 - **`/uploads/**` is dead weight.** `WebConfig` still serves a local upload directory,
   but `FileStorageService` writes to Supabase Storage and nothing reads that path any
   more. Harmless on Cloud Run — the directory is simply empty — but worth deleting.

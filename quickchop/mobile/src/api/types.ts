@@ -36,6 +36,10 @@ export interface AppConfig {
   maxDeliveryKm: number;
   storeLat: number;
   storeLng: number;
+  /** Price of one extra salad from the cart; 0/absent = not offered. */
+  extraSaladPrice?: number;
+  /** "Ready for pickup in ~N min" for self-pickup orders. */
+  pickupReadyMinutes?: number;
 }
 
 export interface MenuItem {
@@ -56,7 +60,8 @@ export type DrinkType = "soft" | "local";
 
 export interface OrderItem {
   id: string;
-  menuItemId: string;
+  /** Null for non-menu lines such as "Extra salad". */
+  menuItemId: string | null;
   name: string;
   quantity: number;
   unitPrice: number;

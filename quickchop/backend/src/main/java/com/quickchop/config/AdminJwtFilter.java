@@ -25,9 +25,12 @@ import java.util.List;
 public class AdminJwtFilter extends OncePerRequestFilter {
 
     private final AdminJwtService adminJwtService;
+    private final com.quickchop.repository.AdminUserRepository adminRepo;
 
-    public AdminJwtFilter(AdminJwtService adminJwtService) {
+    public AdminJwtFilter(AdminJwtService adminJwtService,
+                          com.quickchop.repository.AdminUserRepository adminRepo) {
         this.adminJwtService = adminJwtService;
+        this.adminRepo = adminRepo;
     }
 
     @Override
@@ -39,6 +42,8 @@ public class AdminJwtFilter extends OncePerRequestFilter {
             if (adminJwtService.looksLikeAdminToken(token)) {
                 try {
                     AdminPrincipal principal = adminJwtService.verify(token);
+                    // A deleted admin's unexpired token must stop working straight away.
+                    if (!adminRepo.existsById(principal.id())) throw new IllegalStateException("admin removed");
                     var auth = new UsernamePasswordAuthenticationToken(
                             principal, null, List.of(new SimpleGrantedAuthority("ROLE_ADMIN")));
                     SecurityContextHolder.getContext().setAuthentication(auth);

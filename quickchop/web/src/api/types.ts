@@ -29,6 +29,10 @@ export interface AppSettings {
   maxDeliveryKm: number;
   storeLat: number;
   storeLng: number;
+  /** Price of one extra salad added from the app cart; 0 = not offered. */
+  extraSaladPrice: number;
+  /** "Ready for pickup in ~N min" shown to self-pickup customers. */
+  pickupReadyMinutes: number;
 }
 
 export type MenuCategory = "rice" | "chicken" | "salad" | "drinks";
@@ -61,7 +65,8 @@ export interface Review {
 
 export interface OrderItem {
   id: string;
-  menuItemId: string;
+  /** Null for non-menu lines such as "Extra salad". */
+  menuItemId: string | null;
   name: string;
   quantity: number;
   unitPrice: number;
@@ -415,4 +420,22 @@ export interface ConsentProof {
   phone?: string | null;
   email?: string | null;
   acceptances: AcceptanceProof[];
+}
+
+export interface Broadcast {
+  id: string;
+  title: string;
+  message: string;
+  channels: string;
+  pushRecipients: number;
+  smsRecipients: number;
+  sentBy?: string | null;
+  createdAt: string;
+}
+
+export interface BroadcastAudience {
+  customers: number;
+  withPush: number;
+  withPhone: number;
+  smsConfigured: boolean;
 }

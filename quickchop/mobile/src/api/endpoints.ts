@@ -17,8 +17,11 @@ export const CustomerApi = {
     defaultAddress?: string;
   }) => api.post<Customer>("/api/customers", body).then((r) => r.data),
   me: () => api.get<Customer>("/api/customers/me").then((r) => r.data),
-  registerFcmToken: (fcmToken: string) =>
-    api.put("/api/customers/me/fcm-token", { fcmToken }).then((r) => r.data),
+  /** This phone's push token: native Firebase on Android, ExponentPushToken on iPhone. */
+  registerPushToken: (token: string, platform: string) =>
+    api.put("/api/customers/me/push-token", { token, platform }).then((r) => r.data),
+  removePushToken: (token: string) =>
+    api.delete("/api/customers/me/push-token", { data: { token } }).then((r) => r.data),
 };
 
 export interface PlaceOrderBody {
@@ -32,6 +35,8 @@ export interface PlaceOrderBody {
   deliveryAccuracyM?: number;
   contactPhone?: string;
   pickup?: boolean;
+  /** Extra salad portions; the server prices them from settings. */
+  extraSaladQty?: number;
 }
 
 export const OrderApi = {

@@ -126,6 +126,9 @@ with open(dest, "w") as fh:
 print("    %d environment variables" % len(out), file=sys.stderr)
 PY
 
+# GCP_SECRETS (optional): ENV_VAR=secret-name:version pairs, comma separated, mounted
+# from Secret Manager instead of being written into the revision's plain environment.
+# The runtime service account needs roles/secretmanager.secretAccessor on each secret.
 echo "==> Deploying to Cloud Run"
 # --memory 1Gi / --cpu 1: plain Spring Boot + JPA + Flyway, no model in the heap.
 # --min-instances 1: a Spring Boot cold start is 20-40s, which no customer should wait for.
@@ -146,6 +149,7 @@ gcloud run deploy "$SERVICE_NAME" \
   --concurrency 40 \
   --cpu-boost \
   --env-vars-file "$ENV_YAML" \
+  ${GCP_SECRETS:+--set-secrets "$GCP_SECRETS"} \
   --quiet
 
 URL="$(gcloud run services describe "$SERVICE_NAME" --region "$GCP_REGION" --format='value(status.url)')"

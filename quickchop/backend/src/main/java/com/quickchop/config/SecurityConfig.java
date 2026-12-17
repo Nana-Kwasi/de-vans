@@ -69,6 +69,8 @@ public class SecurityConfig {
                 .requestMatchers(HttpMethod.POST, "/api/admin/reset-password").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/menu").permitAll()
                 .requestMatchers(HttpMethod.GET, "/api/config").permitAll()
+                // Browser push needs the server's public VAPID key before anyone signs in.
+                .requestMatchers(HttpMethod.GET, "/api/push/web-key").permitAll()
                 // Policies are public: the website and app-store listings link to them.
                 .requestMatchers(HttpMethod.GET, "/api/policies", "/api/policies/*").permitAll()
                 .requestMatchers(HttpMethod.GET, "/uploads/**").permitAll()

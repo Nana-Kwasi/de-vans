@@ -1,3 +1,7 @@
+import { disablePush } from "@/lib/webPush";
+import { PushBanner } from "@/components/PushBanner";
+import { api } from "@/api/client";
+import { ForcePasswordChange } from "./ForcePasswordChange";
 import { useEffect, useState } from "react";
 import { NavLink, Outlet, useLocation, useNavigate } from "react-router-dom";
 import { useAuth } from "@/store/auth";
@@ -12,6 +16,7 @@ const nav = [
   { to: "/menu", label: "Menu", icon: "🍽️" },
   { to: "/sales", label: "Sales", icon: "📊" },
   { to: "/customers", label: "Customers", icon: "👥" },
+  { to: "/messages", label: "Messages", icon: "📣" },
   { to: "/reviews", label: "Reviews", icon: "⭐" },
   { to: "/support", label: "Support", icon: "💬" },
   { to: "/policies", label: "Policies", icon: "📜" },
@@ -52,7 +57,9 @@ export function Layout() {
   // Close the phone menu whenever the page changes.
   useEffect(() => setMenuOpen(false), [pathname]);
 
-  const signOut = () => {
+  const signOut = async () => {
+    // While the token is still valid: this browser stops getting the admin alerts.
+    await disablePush("admin", api);
     logout();
     navigate("/login");
   };
@@ -133,8 +140,10 @@ export function Layout() {
           </>
         )}
 
+        <PushBanner role="admin" http={api} />
         <main className="min-w-0 flex-1 p-4 sm:p-5 md:p-8">
           <Outlet />
+          <ForcePasswordChange />
         </main>
       </div>
     </div>

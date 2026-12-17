@@ -8,7 +8,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { PillButton } from "@/components/PillButton";
 import { colors, radii, money } from "@/theme/glass";
 import { RootStackParamList } from "@/navigation/types";
-import { useCart } from "@/store/cart";
+import { useCart, prefsNote } from "@/store/cart";
 import { useAuth } from "@/store/auth";
 import { useConfig } from "@/store/config";
 import { usePrefs } from "@/store/prefs";
@@ -23,7 +23,7 @@ type Props = NativeStackScreenProps<RootStackParamList, "DeliveryDetails">;
 type Mode = "delivery" | "pickup";
 
 export function DeliveryDetailsScreen({ navigation }: Props) {
-  const { lines } = useCart();
+  const { lines, extraSalad, prefs } = useCart();
   const { coords } = useDeviceLocation();
   const config = useConfig((s) => s.config);
   const STORE = `${config.businessName} · ${config.storeAddress}`;
@@ -125,9 +125,10 @@ export function DeliveryDetailsScreen({ navigation }: Props) {
       const tag = mode === "pickup" ? "[SELF-PICKUP]" : "[DELIVERY]";
       const order = await OrderApi.place({
         items: lines.map((l) => ({ menuItemId: l.item.id, quantity: l.quantity, addOns: l.addOns })),
+        extraSaladQty: extraSalad > 0 ? extraSalad : undefined,
         deliveryAddress: mode === "pickup" ? `Self-pickup · ${STORE}` : address.trim(),
         deliveryTimeNote: timeNote.trim(),
-        kitchenNote: [tag, `☎ ${phone.trim()}`, kitchenNote.trim()].filter(Boolean).join(" · "),
+        kitchenNote: [tag, `☎ ${phone.trim()}`, prefsNote(prefs), kitchenNote.trim()].filter(Boolean).join(" · "),
         deliveryLat: mode === "delivery" ? dropoff?.latitude : undefined,
         deliveryLng: mode === "delivery" ? dropoff?.longitude : undefined,
         deliveryAccuracyM: mode === "delivery" ? dropoffAccuracy : undefined,
@@ -143,7 +144,7 @@ export function DeliveryDetailsScreen({ navigation }: Props) {
   };
 
   // Same formula and the same pin the server will use, so this is the fee that gets charged.
-  const subtotal = lines.reduce((sum, l) => sum + l.item.price * l.quantity, 0);
+  const subtotal = useCart.getState().subtotal(); // includes extra salad
   const feeEstimate = mode === "pickup" ? 0 : estimateDeliveryFee(dropoff, subtotal);
 
   return (
@@ -174,7 +175,7 @@ export function DeliveryDetailsScreen({ navigation }: Props) {
         <View style={styles.estimate}>
           <Ionicons name="time-outline" size={16} color={colors.brand} />
           <Text style={styles.estimateText}>
-            {mode === "pickup" ? "Ready for pickup in ~15 min" : `Est. arrival ${etaLabel(dropoff)}`}
+            {mode === "pickup" ? `Ready for pickup in ~${config.pickupReadyMinutes ?? 15} min` : `Est. arrival ${etaLabel(dropoff)}`}
           </Text>
           <View style={styles.feeTag}>
             <Text style={styles.feeText}>

@@ -1,5 +1,6 @@
 package com.quickchop.service;
 
+import com.quickchop.service.push.PushMessage;
 import com.quickchop.dto.Dtos.*;
 import com.quickchop.entity.Customer;
 import com.quickchop.entity.SupportTicket;
@@ -17,14 +18,16 @@ public class SupportService {
     private final SupportTicketRepository repo;
     private final CustomerService customerService;
     private final EmailService emailService;
+    private final NotificationService notifications;
     private final String businessName;
 
     public SupportService(SupportTicketRepository repo, CustomerService customerService,
-                          EmailService emailService,
+                          EmailService emailService, NotificationService notifications,
                           @Value("${quickchop.business-name:Qooka Qooks Restaurant}") String businessName) {
         this.repo = repo;
         this.customerService = customerService;
         this.emailService = emailService;
+        this.notifications = notifications;
         this.businessName = businessName;
     }
 
@@ -49,6 +52,11 @@ public class SupportService {
                 EmailTemplates.supportSubject(saved),
                 EmailTemplates.supportText(saved),
                 EmailTemplates.supportHtml(businessName, saved));
+        notifications.toAdmins(PushMessage.of(
+                        "New support request" + (saved.getCategory() == null ? "" : " · " + saved.getCategory()),
+                        (saved.getName() == null ? "A customer" : saved.getName()) + ": " + preview(saved.getMessage()))
+                .url("/support").tag("ticket-" + saved.getId())
+                .data("type", "support").data("ticketId", saved.getId()).build());
 
         return toDto(saved);
     }
@@ -63,8 +71,28 @@ public class SupportService {
     public SupportTicketDto updateStatus(UUID id, String status) {
         SupportTicket t = repo.findById(id)
                 .orElseThrow(() -> new NotFoundException("Ticket not found: " + id));
+        String before = t.getStatus();
         t.setStatus(status);
-        return toDto(repo.save(t));
+        SupportTicket saved = repo.save(t);
+        if (t.getCustomerId() != null && status != null && !status.equalsIgnoreCase(before)) {
+            notifications.toCustomer(t.getCustomerId(), PushMessage.of(
+                            "Your support request",
+                            switch (status.toUpperCase()) {
+                                case "RESOLVED", "CLOSED" -> "We've resolved your request. Reply from Help & Support if you still need us.";
+                                case "IN_PROGRESS" -> "We're looking into your request now.";
+                                case "OPEN" -> "We've reopened your request and will be in touch.";
+                                default -> "Your request is now " + status.toLowerCase().replace('_', ' ') + ".";
+                            })
+                    .tag("ticket-" + t.getId())
+                    .data("type", "support").data("ticketId", t.getId()).normalPriority().build());
+        }
+        return toDto(saved);
+    }
+
+    private static String preview(String s) {
+        if (s == null) return "";
+        String one = s.replaceAll("\\s+", " ").trim();
+        return one.length() > 90 ? one.substring(0, 87) + "…" : one;
     }
 
     static SupportTicketDto toDto(SupportTicket t) {

@@ -7,7 +7,8 @@ import { RiderApi, errorMessage } from "./api";
 import { useRiderAuth } from "./store";
 import { SharingState, useLocationSharing } from "./useLocationSharing";
 import { PolicyGate } from "./PolicyGate";
-import { onPoliciesRequired } from "./api";
+import { onPoliciesRequired, riderHttp } from "./api";
+import { PushBanner } from "@/components/PushBanner";
 
 interface RiderShell {
   available: DeliveryJob[];
@@ -148,6 +149,8 @@ export function RiderLayout() {
             📍 Location is blocked. Allow location for this site in your browser settings — customers can't follow you without it.
           </div>
         )}
+
+        {ready && <PushBanner role="rider" http={riderHttp} compact />}
 
         <main className="flex-1 px-4 pb-28 pt-4">
           {policiesPending && !mustChange ? <PolicyGate statuses={policies!} /> : <Outlet />}
